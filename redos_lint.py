@@ -102,8 +102,7 @@ def _walk(items, findings, in_unb=False):
                     if str(o) == 'SUBPATTERN':
                         for o2, a2 in a[-1]:
                             if str(o2) == 'BRANCH':
-                                sets = [_first_set(b) for b in a2[1]]
-                                if any(s is None for s in sets) or _overlap(sets):
+                                if not _branches_disjoint(a2[1]):
                                     findings.append('overlapping-alternation-in-loop')
             cur = _first_set(body) if unb and len(body) == 1 and str(body[0][0]) in ('LITERAL', 'IN', 'ANY') else None
             if cur is not None and prev_unb is not None and ('ANY' in cur or 'ANY' in prev_unb or (cur & prev_unb)):
@@ -123,6 +122,14 @@ def _has_unb(items):
         if n == 'SUBPATTERN' and _has_unb(av[-1]): return True
         if n == 'BRANCH' and any(_has_unb(b) for b in av[1]): return True
     return False
+
+def _branches_disjoint(branches):
+    sets = [_first_set(b) for b in branches]
+    if len(branches) == 2:
+        for i in (0, 1):
+            if sets[i] is None and sets[1-i] and 'ANY' not in sets[1-i] and _neg_excludes(branches[i], sets[1-i]):
+                return True
+    return not (any(x is None for x in sets) or _overlap(sets))
 
 def _overlap(sets):
     for i in range(len(sets)):

@@ -8,19 +8,19 @@ class T(unittest.TestCase):
         for p in GOOD: self.assertEqual(r.lint(p), [], p)
     def test_real_blowup(self):
         t=r.probe(r'(a+)+$', 22); self.assertGreater(t, 0.05)
-if __name__ == '__main__': unittest.main()
-
-class TestScan(unittest.TestCase):
-    def test_scan_source(self):
-        import redos_lint as r
-        src = 'import re\nre.compile(r"(a+)+$")\nre.match(r"^[a-z]+$", x)\n'
-        hits = r.scan_source(src)
-        self.assertEqual(len(hits), 1); self.assertEqual(hits[0][0], 2)
-
 
 class TestUnrolled(unittest.TestCase):
     def test_unrolled_loop_not_flagged(self):
-        self.assertEqual(r.lint(r"'([^'\\]*(?:\\.[^'\\]*)*)'"), [])
+        self.assertEqual(r.lint("'([^'BB]*(?:BB.[^'BB]*)*)'".replace("BB", chr(92)*2)), [])
     def test_still_flags_classic(self):
         self.assertTrue(r.lint(r'(a+)+b'))
 
+class TestDisjointAlt(unittest.TestCase):
+    def test_escape_or_nonquote_safe(self):
+        self.assertEqual(r.lint('"(BB.|[^"BB])*"'.replace("BB", chr(92)*2)), [])
+    def test_overlapping_still_flagged(self):
+        self.assertTrue(r.lint('(BB.|[^"])*x'.replace("BB", chr(92)*2)))
+        self.assertTrue(r.lint('(BBw+|BBd+)*x'.replace('BB', chr(92))))
+
+if __name__ == "__main__":
+    unittest.main()

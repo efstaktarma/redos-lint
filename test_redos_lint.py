@@ -16,3 +16,11 @@ class TestScan(unittest.TestCase):
         src = 'import re\nre.compile(r"(a+)+$")\nre.match(r"^[a-z]+$", x)\n'
         hits = r.scan_source(src)
         self.assertEqual(len(hits), 1); self.assertEqual(hits[0][0], 2)
+
+
+class TestUnrolled(unittest.TestCase):
+    def test_unrolled_loop_not_flagged(self):
+        self.assertEqual(r.lint(r"'([^'\\]*(?:\\.[^'\\]*)*)'"), [])
+    def test_still_flags_classic(self):
+        self.assertTrue(r.lint(r'(a+)+b'))
+

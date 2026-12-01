@@ -57,8 +57,19 @@ def _separated(items, idx):
     if not a or not b or 'ANY' in a or 'ANY' in b: return False
     return not (a & b) and str(items[idx+1][0]) in ('LITERAL', 'IN')
 
+def _neg_excludes(body, lead):
+    """body is a single negated class [^...] that never matches any char in lead (unrolled-loop idiom)"""
+    if len(body) != 1 or str(body[0][0]) != 'IN': return False
+    items = body[0][1]
+    if not items or str(items[0][0]) != 'NEGATE': return False
+    ex = set()
+    for o, a in items[1:]:
+        if str(o) == 'LITERAL': ex.add(a)
+        elif str(o) == 'RANGE': ex.update(range(a[0], a[1] + 1))
+        else: return False
+    return lead <= ex
 def _delimited(body):
-    """outer loop body starts with a mandatory literal/class that no inner unbounded repeat can match
+    r"""outer loop body starts with a mandatory literal/class that no inner unbounded repeat can match
     ((?:\.\d+)* , (?:-[a-z]+)* ) -> iterations are delimited, no ambiguous split"""
     body = list(body)
     while len(body) == 1 and str(body[0][0]) == 'SUBPATTERN': body = list(body[0][1][-1])
@@ -68,8 +79,9 @@ def _delimited(body):
     for o, a in body[1:]:
         if str(o) in ('MAX_REPEAT', 'MIN_REPEAT') and _unbounded(o, a):
             fs = _first_set(a[2])
+            if _neg_excludes(a[2], lead): continue
             if fs is None or 'ANY' in fs or (fs & lead): return False
-        elif str(o) not in ('LITERAL', 'IN', 'MAX_REPEAT', 'MIN_REPEAT'):
+        elif str(o) not in ('LITERAL', 'IN', 'ANY', 'NOT_LITERAL', 'MAX_REPEAT', 'MIN_REPEAT'):
             return False
     return True
 

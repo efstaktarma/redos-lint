@@ -22,5 +22,14 @@ class TestDisjointAlt(unittest.TestCase):
         self.assertTrue(r.lint('(BB.|[^"])*x'.replace("BB", chr(92)*2)))
         self.assertTrue(r.lint('(BBw+|BBd+)*x'.replace('BB', chr(92))))
 
+class TestConfirm(unittest.TestCase):
+    def test_confirm_evil(self):
+        self.assertTrue(r.confirm('(a+)+b'))
+    def test_confirm_safe(self):
+        self.assertIsNone(r.confirm('^[a-z]+$'))
+    def test_confirm_scala_string(self):
+        p = '"(BB|BB"|[^"])*"'.replace('BB', chr(92) * 2)
+        self.assertTrue(r.confirm(p))
+
 if __name__ == "__main__":
     unittest.main()

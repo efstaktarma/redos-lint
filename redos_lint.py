@@ -151,7 +151,39 @@ def probe(pattern, n=26, limit=0.5):
     rx = re.compile(pattern); t = time.perf_counter(); rx.search('a'*n + '!')
     return time.perf_counter() - t
 
-_RE_FUNCS = {'compile', 'search', 'match', 'fullmatch', 'findall', 'finditer', 'sub', 'subn', 'split'}
+_CONFIRM_CHILD = r"""
+import re, sys, time, json
+p = json.loads(sys.stdin.read())
+rx = re.compile(p)
+lits = [c for c in dict.fromkeys(p) if not c.isalnum() and c not in '\\()[]{}*+?|^$.']
+chars = list(dict.fromkeys(['a', ' ', '0', '\\', '"', "'", '\n', '-', '.', '_', '/', '=', ',', ':', 'x'] + lits))
+prefs = ['', '"', "'", '/', '<', '(', '[', 'a', ' ']
+sufs = ['', '!', '\n', '"', "'"]
+for c in chars:
+    for pf in prefs:
+        for sf in sufs:
+            s = pf + c * 3000 + sf
+            print(json.dumps([c, pf, sf]), flush=True)
+            t = time.perf_counter(); rx.search(s); d = time.perf_counter() - t
+            if d > 0.4:
+                print('SLOW ' + json.dumps([c, pf, sf, d]), flush=True); sys.exit(0)
+print('OK')
+"""
+
+def confirm(pattern, timeout=6):
+    """run timed attack strings in a child process. returns None (not slow) or (char, prefix, suffix, seconds|None=timeout)"""
+    import subprocess, json as _j
+    try:
+        r = subprocess.run([sys.executable, '-c', _CONFIRM_CHILD], input=_j.dumps(pattern), capture_output=True, text=True, timeout=timeout, encoding='utf8')
+    except subprocess.TimeoutExpired as e:
+        o = e.stdout.decode('utf8', 'replace') if isinstance(e.stdout, bytes) else (e.stdout or '')
+        ls = o.strip().splitlines()
+        return tuple(_j.loads(ls[-1])) + (None,) if ls else ('?', '', '', None)
+    ls = r.stdout.strip().splitlines()
+    if ls and ls[-1].startswith('SLOW'): return tuple(_j.loads(ls[-1][5:]))
+    return None
+
+__RE_FUNCS = {'compile', 'search', 'match', 'fullmatch', 'findall', 'finditer', 'sub', 'subn', 'split'}
 
 def scan_source(src, filename='<src>'):
     """find re.<func>("literal", ...) calls in Python source; return [(line, pattern, findings)]"""
@@ -188,11 +220,22 @@ def scan_paths(paths):
 
 if __name__ == '__main__':
     args = sys.argv[1:]
+    conf = '--confirm' in args
+    args = [a for a in args if a != '--confirm']
     if args and args[0] == '--scan':
         hits = scan_paths(args[1:] or ['.'])
+        if conf: hits = [h for h in hits if confirm(h[2])]
         for fp, ln, pat, f in hits:
             print('%s:%d: possible ReDoS %s: %r' % (fp, ln, ','.join(f), pat))
         sys.exit(1 if hits else 0)
+    if conf:
+        out = {}
+        for p in args:
+            f = [x for x in lint(p) if not x.startswith('invalid')]
+            c = confirm(p) if f else None
+            out[p] = {'flags': f, 'confirmed_slow': bool(c), 'attack': c}
+        print(json.dumps(out, ensure_ascii=False, indent=1))
+        sys.exit(1 if any(v['confirmed_slow'] for v in out.values()) else 0)
     out = {p: lint(p) for p in args}
     print(json.dumps(out, ensure_ascii=False, indent=1))
     sys.exit(1 if any(v for v in out.values()) else 0)

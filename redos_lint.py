@@ -183,7 +183,7 @@ def confirm(pattern, timeout=6):
     if ls and ls[-1].startswith('SLOW'): return tuple(_j.loads(ls[-1][5:]))
     return None
 
-__RE_FUNCS = {'compile', 'search', 'match', 'fullmatch', 'findall', 'finditer', 'sub', 'subn', 'split'}
+_RE_FUNCS = {'compile', 'search', 'match', 'fullmatch', 'findall', 'finditer', 'sub', 'subn', 'split'}
 
 def scan_source(src, filename='<src>'):
     """find re.<func>("literal", ...) calls in Python source; return [(line, pattern, findings)]"""

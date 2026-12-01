@@ -33,3 +33,11 @@ class TestConfirm(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestScanRegression(unittest.TestCase):
+    def test_scan_source_does_not_crash(self):
+        import redos_lint as r
+        src = "import re\nre.compile('(a+)+$')\nre.match('abc', 'abc')\n"
+        out = r.scan_source(src, 'x.py')
+        self.assertEqual(len(out), 1)

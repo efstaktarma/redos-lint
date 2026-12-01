@@ -9,3 +9,10 @@ class T(unittest.TestCase):
     def test_real_blowup(self):
         t=r.probe(r'(a+)+$', 22); self.assertGreater(t, 0.05)
 if __name__ == '__main__': unittest.main()
+
+class TestScan(unittest.TestCase):
+    def test_scan_source(self):
+        import redos_lint as r
+        src = 'import re\nre.compile(r"(a+)+$")\nre.match(r"^[a-z]+$", x)\n'
+        hits = r.scan_source(src)
+        self.assertEqual(len(hits), 1); self.assertEqual(hits[0][0], 2)

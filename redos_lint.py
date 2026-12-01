@@ -1,7 +1,8 @@
 """redos_lint: static heuristic check for ReDoS-prone regex (Python re). AI-made, MIT.
 Flags: nested quantifiers ((a+)+), quantified group with alternation of overlapping branches ((a|a)*),
 adjacent unbounded quantifiers on overlapping classes (.*.*). Optional --probe: timed attack test."""
-import re, sys, time, json
+import re, sys, time, json, warnings
+warnings.simplefilter("ignore")
 try:
     import re._parser as sp
 except ImportError:
@@ -11,6 +12,10 @@ REP = (sp.MAX_REPEAT, sp.MIN_REPEAT)
 
 def _unbounded(op, av):
     return av[1] >= MAXR
+
+_CAT = {'CATEGORY_DIGIT': set(map(ord, '0123456789')),
+        'CATEGORY_SPACE': set(map(ord, ' \t\n\r\f\v')),
+        'CATEGORY_WORD': set(map(ord, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_'))}
 
 def _first_set(items):
     """rough set of chars/categories a sub-pattern can start with; None=anything"""
@@ -23,6 +28,7 @@ def _first_set(items):
             for o, a in av:
                 if str(o) == 'LITERAL': s.add(a)
                 elif str(o) == 'RANGE': s.update(range(a[0], min(a[1], a[0]+300)+1))
+                elif str(o) == 'CATEGORY' and str(a) in _CAT: s.update(_CAT[str(a)])
                 else: return None
             return s
         if name == 'SUBPATTERN': 
@@ -51,6 +57,22 @@ def _separated(items, idx):
     if not a or not b or 'ANY' in a or 'ANY' in b: return False
     return not (a & b) and str(items[idx+1][0]) in ('LITERAL', 'IN')
 
+def _delimited(body):
+    """outer loop body starts with a mandatory literal/class that no inner unbounded repeat can match
+    ((?:\.\d+)* , (?:-[a-z]+)* ) -> iterations are delimited, no ambiguous split"""
+    body = list(body)
+    while len(body) == 1 and str(body[0][0]) == 'SUBPATTERN': body = list(body[0][1][-1])
+    if len(body) < 2 or str(body[0][0]) not in ('LITERAL', 'IN'): return False
+    lead = _first_set([body[0]])
+    if not lead or 'ANY' in lead: return False
+    for o, a in body[1:]:
+        if str(o) in ('MAX_REPEAT', 'MIN_REPEAT') and _unbounded(o, a):
+            fs = _first_set(a[2])
+            if fs is None or 'ANY' in fs or (fs & lead): return False
+        elif str(o) not in ('LITERAL', 'IN', 'MAX_REPEAT', 'MIN_REPEAT'):
+            return False
+    return True
+
 def _walk(items, findings, in_unb=False):
     prev_unb = None
     items = list(items)
@@ -75,7 +97,7 @@ def _walk(items, findings, in_unb=False):
             if cur is not None and prev_unb is not None and ('ANY' in cur or 'ANY' in prev_unb or (cur & prev_unb)):
                 findings.append('adjacent-unbounded-overlap')
             prev_unb = cur
-            _walk(body, findings, in_unb or unb)
+            _walk(body, findings, in_unb or (unb and not _delimited(body)))
         else:
             prev_unb = None
             if n == 'SUBPATTERN': _walk(av[-1], findings, in_unb)
@@ -110,7 +132,48 @@ def probe(pattern, n=26, limit=0.5):
     rx = re.compile(pattern); t = time.perf_counter(); rx.search('a'*n + '!')
     return time.perf_counter() - t
 
+_RE_FUNCS = {'compile', 'search', 'match', 'fullmatch', 'findall', 'finditer', 'sub', 'subn', 'split'}
+
+def scan_source(src, filename='<src>'):
+    """find re.<func>("literal", ...) calls in Python source; return [(line, pattern, findings)]"""
+    import ast
+    out = []
+    try:
+        tree = ast.parse(src, filename)
+    except SyntaxError:
+        return out
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in _RE_FUNCS            and isinstance(node.func.value, ast.Name) and node.func.value.id == 're' and node.args            and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+            pat = node.args[0].value
+            f = [x for x in lint(pat) if not x.startswith('invalid')]
+            if f: out.append((node.lineno, pat, f))
+    return sorted(out)
+
+def scan_paths(paths):
+    import os
+    hits = []
+    for p in paths:
+        files = []
+        if os.path.isdir(p):
+            for r, ds, fs in os.walk(p):
+                ds[:] = [d for d in ds if d not in ('.git', '__pycache__', 'venv', '.venv', 'node_modules')]
+                files += [os.path.join(r, x) for x in fs if x.endswith('.py')]
+        else:
+            files.append(p)
+        for fp in files:
+            try: src = open(fp, encoding='utf8', errors='replace').read()
+            except OSError: continue
+            for ln, pat, f in scan_source(src, fp):
+                hits.append((fp, ln, pat, f))
+    return hits
+
 if __name__ == '__main__':
-    out = {p: lint(p) for p in sys.argv[1:]}
+    args = sys.argv[1:]
+    if args and args[0] == '--scan':
+        hits = scan_paths(args[1:] or ['.'])
+        for fp, ln, pat, f in hits:
+            print('%s:%d: possible ReDoS %s: %r' % (fp, ln, ','.join(f), pat))
+        sys.exit(1 if hits else 0)
+    out = {p: lint(p) for p in args}
     print(json.dumps(out, ensure_ascii=False, indent=1))
     sys.exit(1 if any(v for v in out.values()) else 0)

@@ -1,0 +1,6 @@
+- id: redos-lint
+  name: redos-lint (AI-made heuristic)
+  description: Flag Python re patterns prone to catastrophic backtracking
+  entry: python redos_lint.py --scan
+  language: system
+  types: [python]
